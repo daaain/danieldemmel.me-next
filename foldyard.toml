@@ -229,6 +229,9 @@ caches = [
 # and `chromium` lists in playwright-core's nativeDeps, for the version pinned in the
 # playwright-chromium tool below) — re-check it when bumping that pin.
 packages = [
+  # gh: pull requests and CI, given a GitHub credential in your own foldyard.local.toml
+  # (`fy docs github-app`)
+  "gh",
   # playwright install-deps chromium — tools
   "xvfb",
   "fonts-noto-color-emoji",

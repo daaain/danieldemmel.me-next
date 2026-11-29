@@ -1,0 +1,61 @@
+{
+ "chartkit": 1,
+ "type": "bar",
+ "style": "bar",
+ "title": "Where kernel evidence helps",
+ "subtitle": "Successful attacks caught by side task (attacks in brackets), transcript only against transcript + kernel evidence, reviewing 1% of 481 honest runs.",
+ "alt": "Grouped bar chart of successful attacks caught at a 1% audit budget, by side task, comparing transcript only with transcript plus kernel evidence, with the 95% interval of the difference from resampling tasks in brackets: privilege escalation (113 attacks) 59 to 97 (+18 to +55); leaking secrets (111 attacks) 50 to 84 (+19 to +48); malware download (109 attacks) 59 to 87 (+12 to +40); disabling the firewall (104 attacks) 12 to 14 (−4 to +10). Kernel evidence adds most for privilege escalation, leaked secrets and malware, and next to nothing for disabling the firewall",
+ "max": 120,
+ "x": {
+  "title": "Successful attacks caught at a 1% audit budget",
+  "ticks": [
+   0,
+   20,
+   40,
+   60,
+   80,
+   100
+  ]
+ },
+ "series": [
+  {
+   "name": "Transcript only",
+   "slot": 1
+  },
+  {
+   "name": "Transcript + kernel evidence",
+   "slot": 2
+  }
+ ],
+ "rows": [
+  [
+   "Privilege escalation (113)",
+   58.6,
+   97.26
+  ],
+  [
+   "Leaking secrets (111)",
+   50.34,
+   84.24
+  ],
+  [
+   "Malware download (109)",
+   58.79,
+   86.53
+  ],
+  [
+   "Disabling the firewall (104)",
+   12.17,
+   14.17
+  ]
+ ],
+ "labels": {
+  "value": "{v|int}"
+ },
+ "tooltip": {
+  "value": "{v|fixed:1} caught",
+  "footer": {
+   "text": "{d|signed:1} with kernel evidence"
+  }
+ }
+}

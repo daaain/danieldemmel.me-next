@@ -135,6 +135,38 @@ a name or `a*b` / `a/b` with names or numbers.
 }
 ```
 
+**Grouped bars** compare a few series within each category – two monitors per side task, say.
+Add `series` (named and slotted as on line charts) and give each row one value per series,
+in the same order:
+
+```jsonc
+{
+  "chartkit": 1, "type": "bar", "style": "bar",
+  "title": "Where kernel evidence helps", "subtitle": "…", "alt": "…",
+  "max": 120,
+  "x": { "title": "Successful attacks caught at a 1% audit budget", "ticks": [0, 20, …] },
+  "series": [
+    { "name": "Transcript only", "slot": 1 },
+    { "name": "Transcript + kernel evidence", "short": "+ kernel", "slot": 2 }   // short: tooltip
+  ],
+  "rows": [["Privilege escalation (113)", 58.6, 97.26], ["Leaking secrets (111)", 50.34, 84.24], …],
+  "labels": { "value": "{v|int}" },
+  "tooltip": { "value": "{v|fixed:1} caught",
+               "footer": { "text": "{d|signed:1} with kernel evidence" } }   // d = second − first
+}
+```
+
+- Each group gets one label and its bars sit close together, in their series' slot colours, with
+  legend chips that toggle series (the chart keeps its height and scale).
+- The tooltip lists every visible series for the group. `value` and `detail` see `v` and
+  `max`; the footer needs two visible series and sees `d` (second minus first) and `r`
+  (`d` ÷ first, for `{r|pct}`).
+- Round the footer like the tooltip's values: next to 58.6 and 97.3 (bars labelled 59 and 97),
+  `{d|signed:0}` says +39 where readers work out 38; `{d|signed:1}` says +38.7.
+- Every group (or row) is a tab stop; ↑ ↓ Home End also step through them, and the aria label
+  names every series and value. `barTip(spec, i, hidden)` builds the tooltip, for tests.
+- Two or three series read well; beyond that the bars get thin – facet into two charts instead.
+
 ## House style rules
 
 - Pick the form first (line for change over an ordered x, bars for comparing categories);

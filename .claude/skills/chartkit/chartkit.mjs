@@ -228,6 +228,14 @@ export function dodge(ys, gap, lo = Number.NEGATIVE_INFINITY, hi = Number.POSITI
 
 const linePath = (pts) => pts.map((p, i) => `${i ? 'L' : 'M'}${r1(p[0])},${r1(p[1])}`).join(' ')
 
+/** A rounded rectangle path – the colour key for bar series. A path, not a <rect>, so that the
+ * chip's `rect` styles don't reach it; the colour is inline for the same reason. */
+const roundRect = (x, y, w, h, r) =>
+  `M${r1(x + r)},${r1(y)} H${r1(x + w - r)} Q${r1(x + w)},${r1(y)} ${r1(x + w)},${r1(y + r)} V${r1(y + h - r)} ` +
+  `Q${r1(x + w)},${r1(y + h)} ${r1(x + w - r)},${r1(y + h)} H${r1(x + r)} Q${r1(x)},${r1(y + h)} ${r1(x)},${r1(y + h - r)} ` +
+  `V${r1(y + r)} Q${r1(x)},${r1(y)} ${r1(x + r)},${r1(y)} Z`
+const swatch = (x, y, w, h, slot) => `<path d="${roundRect(x, y, w, h, 2.5)}" style="fill:var(--ck-s${slot})"/>`
+
 /* ------------------------------------------------------------------ layout */
 
 function sizes(layout, W) {
@@ -280,10 +288,12 @@ function header(spec, S, x0, W, y0, interactive, hidden, legend) {
       const pressed = !hidden.has(s.i)
       const ky = row + S.chipH / 2
       const attrs = interactive ? ` tabindex="0" role="button" aria-pressed="${pressed}"` : ` aria-pressed="${pressed}"`
+      const key = s.swatch
+        ? swatch(cx + 11, ky - 5, 12, 10, s.slot)
+        : `<line class="ck-key" x1="${cx + 10}" x2="${cx + 24}" y1="${ky}" y2="${ky}"${s.dashed ? ' stroke-dasharray="4 3"' : ''}/>`
       out +=
         `<g class="ck-chip" data-i="${s.i}" style="--s:var(--ck-s${s.slot})"${attrs}>` +
-        `<rect x="${cx + 0.5}" y="${row + 0.5}" width="${w - 1}" height="${S.chipH - 1}" rx="${S.chipH / 2}"/>` +
-        `<line class="ck-key" x1="${cx + 10}" x2="${cx + 24}" y1="${ky}" y2="${ky}"${s.dashed ? ' stroke-dasharray="4 3"' : ''}/>` +
+        `<rect x="${cx + 0.5}" y="${row + 0.5}" width="${w - 1}" height="${S.chipH - 1}" rx="${S.chipH / 2}"/>${key}` +
         `<text x="${cx + 31}" y="${r1(ky + S.chip * 0.36)}" font-size="${S.chip}">${esc(s.name)}</text></g>`
       cx += w + 6
     }
@@ -479,15 +489,33 @@ function renderLine(spec, o) {
 
 /* ------------------------------------------------------------------ bar charts */
 
+/*
+ * Bars come in two forms. Single: `rows: [[name, value], …]`, one colour. Grouped: `series`
+ * names the columns after the name (`rows: [[name, a, b], …]`), and each group draws one bar
+ * per visible series in that series' slot, with legend chips to toggle them.
+ */
+const GROUP_GAP = 3 // between the bars of one group
+const barSeries = (spec) => (spec.series || []).map((s, i) => ({ ...s, i }))
+const barMax = (spec) =>
+  spec.max ?? Math.max(...(spec.series?.length ? spec.rows.flatMap((r) => r.slice(1)) : spec.rows.map((r) => r[1])))
+const barLabel = (spec, v) => (spec.labels?.value ? fmt(spec.labels.value, { ...(spec.vars || {}), v, max: barMax(spec) }) : FORMATS.int(v))
+
 function barGeometry(spec, o) {
   const rows = spec.rows || []
+  const series = barSeries(spec)
+  const grouped = series.length > 0
+  // The height allows for every series, so toggling one doesn't make the page jump.
+  const per = Math.max(1, series.length)
   const natural = (W) => {
     const narrow = W < 560
-    return rows.length * (narrow ? 62 : 46) + 40
+    if (!grouped) return rows.length * (narrow ? 62 : 46) + 40
+    return rows.length * (per * 22 + (per - 1) * GROUP_GAP + (narrow ? 44 : 24)) + 40
   }
-  const f = frame(spec, o, [], natural)
+  const f = frame(spec, o, series.map((s) => ({ ...s, swatch: true })), natural)
   const { S, plot } = f
-  const max = spec.max ?? Math.max(...rows.map((r) => r[1]))
+  const vis = series.filter((s) => !f.hidden.has(s.i))
+  const k = Math.max(1, vis.length)
+  const max = barMax(spec)
   const stacked = S.narrow // labels above bars on small screens
   const labelW = stacked ? 0 : Math.min(plot.w * 0.45, Math.max(...rows.map((r) => textWidth(r[0], S.cat))) + 14)
   const m = { l: Math.ceil(labelW), r: 44, t: 2, b: S.thumb ? 26 : 44 }
@@ -495,43 +523,138 @@ function barGeometry(spec, o) {
   const avail = plot.h - m.t - m.b
   const rowH = avail / Math.max(1, rows.length)
   const labelSpace = stacked ? 20 : 0
-  const bar = clamp((rowH - labelSpace) * 0.64, 14, 56)
+  const bar = grouped
+    ? clamp(((rowH - labelSpace) * 0.7 - GROUP_GAP * (k - 1)) / k, 6, 28)
+    : clamp((rowH - labelSpace) * 0.64, 14, 56)
+  const block = grouped ? k * bar + (k - 1) * GROUP_GAP : bar // a group's bars, top to bottom
   const L = plot.x + m.l
   const sx = (v) => L + (v / max) * iw
-  const yBar = (i) => plot.y + m.t + i * rowH + labelSpace + (rowH - labelSpace - bar) / 2
-  return { ...f, rows, max, m, iw, rowH, bar, L, sx, yBar, stacked, B: plot.y + m.t + rows.length * rowH }
+  const rowTop = (i) => plot.y + m.t + i * rowH
+  const yBar = (i) => rowTop(i) + labelSpace + (rowH - labelSpace - block) / 2
+  return {
+    ...f,
+    rows,
+    series,
+    vis,
+    grouped,
+    max,
+    m,
+    iw,
+    rowH,
+    bar,
+    block,
+    L,
+    sx,
+    rowTop,
+    yBar,
+    stacked,
+    B: plot.y + m.t + rows.length * rowH,
+  }
 }
 
 function renderBar(spec, o) {
   const g = barGeometry(spec, o)
   const { S, L, iw, sx, yBar, bar, B, rows } = g
   const style = spec.style || 'track'
+  // Thin grouped bars get smaller values, so neighbours in a group stay apart.
+  const valSize = g.grouped ? Math.min(S.cat, Math.max(10, r1(bar + 3))) : S.cat
+  /** One bar (and its track) plus its value label, its top edge at y. */
+  const cell = (v, y, fill = '') => {
+    const bw = Math.max(0, sx(v) - L)
+    const r = Math.min(4, bw / 2)
+    let shape = ''
+    if (style === 'track') shape += `<rect class="ck-track" x="${L}" y="${r1(y)}" width="${r1(iw)}" height="${r1(bar)}" rx="4"/>`
+    shape += `<path class="ck-bar"${fill} d="M${L},${r1(y)} H${r1(L + bw - r)} Q${r1(L + bw)},${r1(y)} ${r1(L + bw)},${r1(y + r)} V${r1(y + bar - r)} Q${r1(L + bw)},${r1(y + bar)} ${r1(L + bw - r)},${r1(y + bar)} H${L} Z"/>`
+    const val = barLabel(spec, v)
+    const inside = style === 'track' && bw + 8 + textWidth(val, valSize, 650) > iw
+    const text = `<text class="ck-val" x="${r1(inside ? L + bw - 8 : L + bw + 8)}" y="${r1(y + bar / 2 + valSize * 0.36)}"${inside ? ' text-anchor="end" style="fill:#fff"' : ''} font-size="${valSize}">${esc(val)}</text>`
+    return { shape, text, val }
+  }
   let b = ''
   for (const t of spec.x?.ticks || []) {
     if (t > 0) b += `<line class="ck-grid" x1="${r1(sx(t))}" x2="${r1(sx(t))}" y1="${g.plot.y}" y2="${r1(B + 4)}"/>`
     b += `<text class="ck-tick" x="${r1(sx(t))}" y="${r1(B + 20)}" text-anchor="middle" font-size="${S.tick}">${esc(tickFmt(spec.x, t))}</text>`
   }
   b += `<line class="ck-axis" x1="${L}" x2="${L}" y1="${g.plot.y}" y2="${r1(B + 4)}"/>`
-  rows.forEach(([name, v], i) => {
+  for (const [i, row] of rows.entries()) {
+    const name = row[0]
     const y = yBar(i)
-    const bw = Math.max(0, sx(v) - L)
-    const r = Math.min(4, bw / 2)
-    b += `<g class="ck-row" data-i="${i}">`
-    if (style === 'track') b += `<rect class="ck-track" x="${L}" y="${r1(y)}" width="${r1(iw)}" height="${r1(bar)}" rx="4"/>`
-    b += `<path class="ck-bar" d="M${L},${r1(y)} H${r1(L + bw - r)} Q${r1(L + bw)},${r1(y)} ${r1(L + bw)},${r1(y + r)} V${r1(y + bar - r)} Q${r1(L + bw)},${r1(y + bar)} ${r1(L + bw - r)},${r1(y + bar)} H${L} Z"/>`
     const lx = g.stacked ? L : L - 12
-    const ly = g.stacked ? y - 7 : y + bar / 2 + S.cat * 0.36
-    b += `<text class="ck-cat" x="${lx}" y="${r1(ly)}" text-anchor="${g.stacked ? 'start' : 'end'}" font-size="${S.cat}">${esc(name)}</text>`
-    const val = spec.labels?.value ? fmt(spec.labels.value, { ...(spec.vars || {}), v, max: g.max }) : FORMATS.int(v)
-    const inside = style === 'track' && bw + 8 + textWidth(val, S.cat, 650) > iw
-    b += `<text class="ck-val" x="${r1(inside ? L + bw - 8 : L + bw + 8)}" y="${r1(y + bar / 2 + S.cat * 0.36)}"${inside ? ' text-anchor="end" style="fill:#fff"' : ''} font-size="${S.cat}">${esc(val)}</text>`
+    const ly = g.stacked ? y - 7 : y + g.block / 2 + S.cat * 0.36
+    const cat = `<text class="ck-cat" x="${lx}" y="${r1(ly)}" text-anchor="${g.stacked ? 'start' : 'end'}" font-size="${S.cat}">${esc(name)}</text>`
+    b += `<g class="ck-row" data-i="${i}">`
+    let label
+    let hitY
+    if (g.grouped) {
+      // Each bar sits in a `.ck-series` group, so chip hover dims the other series as on lines.
+      b += cat
+      const said = []
+      for (const [j, s] of g.vis.entries()) {
+        const c = cell(row[s.i + 1], y + j * (bar + GROUP_GAP), ` style="fill:var(--ck-s${s.slot})"`)
+        b += `<g class="ck-series" data-i="${s.i}">${c.shape}${c.text}</g>`
+        said.push(`${s.name} ${c.val}`)
+      }
+      label = `${name}: ${said.join(', ')}`
+      hitY = g.rowTop(i)
+    } else {
+      const c = cell(row[1], y)
+      b += c.shape + cat + c.text
+      label = `${name}: ${c.val}`
+      hitY = y - (g.rowH - bar) / 2
+    }
     if (g.interactive)
-      b += `<rect class="ck-rowhit" x="${g.plot.x}" y="${r1(y - (g.rowH - bar) / 2)}" width="${g.plot.w}" height="${r1(g.rowH)}" tabindex="0" aria-label="${esc(`${name}: ${val}`)}"/>`
-    b += `</g>`
-  })
-  if (spec.x?.title && !S.thumb)
-    b += `<text class="ck-axtitle" x="${r1(L + iw / 2)}" y="${r1(B + 40)}" text-anchor="middle" font-size="${S.ax}">${esc(spec.x.title)}</text>`
+      b += `<rect class="ck-rowhit" x="${g.plot.x}" y="${r1(hitY)}" width="${g.plot.w}" height="${r1(g.rowH)}" tabindex="0" aria-label="${esc(label)}"/>`
+    b += '</g>'
+  }
+  if (spec.x?.title && !S.thumb) {
+    // Centred under the bars, but kept inside the card when a long title meets a narrow screen.
+    const half = textWidth(spec.x.title, S.ax, 500) / 2
+    const ax = clamp(L + iw / 2, g.plot.x + half, Math.max(g.plot.x + half, g.plot.x + g.plot.w - half))
+    b += `<text class="ck-axtitle" x="${r1(ax)}" y="${r1(B + 40)}" text-anchor="middle" font-size="${S.ax}">${esc(spec.x.title)}</text>`
+  }
   return shell(g, spec, o, b)
+}
+
+/**
+ * The tooltip for bar row (or group) `i`, as lines for the tooltip renderer: a header, one
+ * row per visible series, and the footer. Single series: `v`, `max`, `first` (the first
+ * row's value) and `r` (first ÷ this); the footer skips the first row. Grouped: `v` and `max`
+ * per series; the footer needs two visible series and gets `d` (second minus first) and `r`
+ * (d ÷ first).
+ */
+export function barTip(spec, i, hidden = []) {
+  const tt = spec.tooltip || {}
+  const rows = spec.rows || []
+  const row = rows[i]
+  const base = { ...(spec.vars || {}), max: barMax(spec) }
+  const lines = [{ kind: 'head', text: row[0] }]
+  if (!spec.series?.length) {
+    const v = row[1]
+    const vv = { ...base, v, first: rows[0][1], r: rows[0][1] / v }
+    lines.push({ kind: 'row', value: fmt(tt.value || '{v}', vv), name: tt.detail ? fmt(tt.detail, vv) : '' })
+    if (tt.footer && i > 0) lines.push({ kind: 'foot', text: fmt(tt.footer.text || '', vv) })
+    return lines
+  }
+  const cells = barSeries(spec)
+    .filter((s) => !hidden.includes(s.i))
+    .map((s) => ({ s, v: row[s.i + 1] }))
+  for (const { s, v } of cells) {
+    const vv = { ...base, v }
+    lines.push({
+      kind: 'row',
+      i: s.i,
+      slot: s.slot,
+      swatch: true,
+      value: fmt(tt.value || '{v}', vv),
+      name: s.short || s.name,
+      detail: tt.detail ? fmt(tt.detail, vv) : '',
+    })
+  }
+  if (tt.footer && cells.length >= 2) {
+    const [a, b] = cells.map((c) => c.v)
+    lines.push({ kind: 'foot', text: fmt(tt.footer.text || '', { ...base, d: b - a, r: (b - a) / a }) })
+  }
+  return lines
 }
 
 /* ------------------------------------------------------------------ public render */
@@ -662,7 +785,10 @@ export function hydrate(svg, spec, opts = {}) {
         y += 15
         const g = el(doc, 'g', { class: 'ck-tiprow', 'data-i': ln.i })
         let x = px
-        if (ln.slot) {
+        if (ln.slot && ln.swatch) {
+          g.append(el(doc, 'path', { d: roundRect(x + 2, y - 9, 10, 9, 2), style: `fill:var(--ck-s${ln.slot})` }))
+          x += 20
+        } else if (ln.slot) {
           g.append(
             el(doc, 'line', {
               class: 'ck-key',
@@ -852,11 +978,16 @@ export function hydrate(svg, spec, opts = {}) {
         lineShow(n - 1)
       } else if (e.key === 'Escape') lineHide()
     })
+    wireChips(g.series.length)
+  }
+
+  /** Legend chips toggle their series (one always stays) and, on hover, focus it. */
+  function wireChips(count) {
     for (const chip of svg.querySelectorAll('.ck-chip')) {
       const i = Number(chip.dataset.i)
       const toggle = () => {
         if (hidden.has(i)) hidden.delete(i)
-        else if (hidden.size < g.series.length - 1) hidden.add(i)
+        else if (hidden.size < count - 1) hidden.add(i)
         draw(true)
         svg.querySelector(`.ck-chip[data-i="${i}"]`)?.focus()
       }
@@ -874,21 +1005,18 @@ export function hydrate(svg, spec, opts = {}) {
 
   function wireBars() {
     const g = geo
-    const tt = spec.tooltip || {}
-    svg.querySelectorAll('.ck-row').forEach((row) => {
+    const hits = [...svg.querySelectorAll('.ck-rowhit')]
+    for (const row of svg.querySelectorAll('.ck-row')) {
       const i = Number(row.dataset.i)
-      const [name, v] = g.rows[i]
+      const vals = g.grouped ? g.vis.map((s) => g.rows[i][s.i + 1]) : [g.rows[i][1]]
       const hit = row.querySelector('.ck-rowhit')
       const on = () => {
         svg.classList.add('is-hovering')
         for (const r of svg.querySelectorAll('.ck-row')) r.classList.toggle('is-on', r === row)
-        const vv = { ...(spec.vars || {}), v, max: g.max, first: g.rows[0][1], r: g.rows[0][1] / v }
-        const lines = [
-          { kind: 'head', text: name },
-          { kind: 'row', value: fmt(tt.value || '{v}', vv), name: tt.detail ? fmt(tt.detail, vv) : '' },
-        ]
-        if (tt.footer && i > 0) lines.push({ kind: 'foot', text: fmt(tt.footer.text || '', vv) })
-        tipShow(lines, { above: true, x: g.sx(v), y: g.yBar(i), yBelow: g.yBar(i) + g.bar })
+        const x = g.sx(Math.max(...vals))
+        // Stacked labels sit above the bars: keep the tooltip clear of the row's own label.
+        const y = g.yBar(i) - (g.stacked ? 20 : 0)
+        tipShow(barTip(spec, i, [...hidden]), { above: true, x, y, yBelow: g.yBar(i) + g.block })
       }
       const offRow = () => {
         svg.classList.remove('is-hovering')
@@ -900,7 +1028,17 @@ export function hydrate(svg, spec, opts = {}) {
       hit.addEventListener('pointerleave', (e) => e.pointerType !== 'touch' && offRow())
       hit.addEventListener('focus', on)
       hit.addEventListener('blur', offRow)
-    })
+      // Every row is a tab stop; the arrow keys, Home and End also step through them.
+      hit.addEventListener('keydown', (e) => {
+        const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key]
+        const to = step ? clamp(i + step, 0, hits.length - 1) : e.key === 'Home' ? 0 : e.key === 'End' ? hits.length - 1 : -1
+        if (to >= 0) {
+          e.preventDefault()
+          hits[to].focus()
+        } else if (e.key === 'Escape') offRow()
+      })
+    }
+    wireChips(g.series.length)
   }
 
   // Touch: tapping elsewhere dismisses.

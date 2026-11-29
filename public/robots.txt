@@ -1,5 +1,6 @@
 User-agent: *
 Disallow: /tags
 Disallow: /tags/
+Disallow: /data/
 
 Sitemap: https://www.danieldemmel.me/sitemap.xml

@@ -8,6 +8,8 @@ import Chart from './Chart'
 import Image from './Image'
 import CustomLink from './Link'
 import PullQuote from './PullQuote'
+import ReplaySwitcher, { ReplayExample } from './ReplaySwitcher'
+import ReplayViewer from './ReplayViewer'
 
 export const EmbedPDF = ({ URL, docId }) => (
   <div style={{ padding: '56.25% 0 0 0', position: 'relative' }}>
@@ -73,4 +75,7 @@ export const MDXComponents: Record<string, React.ComponentType<any>> = {
   EmbedVimeo,
   EmbedYoutube,
   PullQuote,
+  ReplayViewer,
+  ReplaySwitcher,
+  ReplayExample,
 }
