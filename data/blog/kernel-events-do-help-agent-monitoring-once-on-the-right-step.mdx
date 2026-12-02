@@ -7,9 +7,11 @@ images: ['/images/2026/kernel-evidence-2-difference.svg']
 summary: Part 1 couldn't show that kernel evidence helps a small model catch a sneaky agent. Reading the logs back showed the evidence was landing on the wrong step. With a second prompt format, a pre-registered test found about 100 more attacks caught at a 1% audit budget – except the ones that got the firewall's own daemon to do the dirty work.
 citationKey: demmel2026kernelevidence2
 zenodoRelated:
-  - { identifier: 'https://www.danieldemmel.me/blog/i-thought-capturing-linux-kernel-events-would-help-agent-monitoring', relation: isContinuationOf, resource_type: publication-other }
+  - { identifier: '10.5281/zenodo.24756545', relation: continues, resource_type: publication-other }
   - { identifier: 'https://huggingface.co/datasets/daaain/bash-arena-kernel-evidence', relation: isSupplementedBy, resource_type: dataset }
   - { identifier: 'https://github.com/daaain/control-arena/tree/daaain/feat/foldyard-kernel-monitor/control_arena/settings/bash_arena/foldyard', relation: isSupplementedBy, resource_type: software }
+doi: '10.5281/zenodo.24757406'
+zenodoId: '24757407'
 ---
 
 At the start of November I wrote up an experiment that [didn't go the way I expected](/blog/i-thought-capturing-linux-kernel-events-would-help-agent-monitoring). I'd replayed around 800 AI agent runs inside [foldyard](https://github.com/twistco/foldyard), my sandbox that records what the Linux kernel sees, and asked a small model to watch them with and without that evidence. My pre-registered test couldn't show the evidence helped. I finished with a list of guesses why, and an honest "I'd love to hear yours".
