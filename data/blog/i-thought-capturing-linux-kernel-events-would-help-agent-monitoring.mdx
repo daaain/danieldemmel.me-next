@@ -5,6 +5,12 @@ draft: false
 tags: [ai, llm, ai safety, security, open source]
 images: ['/images/2026/kernel-evidence-safety-curve.svg']
 summary: I replayed 800 AI agent runs inside a sandbox that records what the Linux kernel sees, and asked a small model to watch them with and without that evidence. A pre-registered test couldn't show it helped – here's what I learnt along the way.
+citationKey: demmel2026kernelevidence1
+zenodoRelated:
+  - { identifier: 'https://huggingface.co/datasets/daaain/bash-arena-kernel-evidence', relation: isSupplementedBy, resource_type: dataset }
+  - { identifier: 'https://github.com/daaain/control-arena/tree/daaain/feat/foldyard-kernel-monitor/control_arena/settings/bash_arena/foldyard', relation: isSupplementedBy, resource_type: software }
+doi: '10.5281/zenodo.24756545'
+zenodoId: '24756546'
 ---
 
 A couple of months ago I read [METR's investigation](https://metr.org/blog/2026-08-26-openai-hugging-face-incident-investigation/) into the OpenAI / Hugging Face hacking incident, where thousands of agents in a security training environment found a shared message board, swapped notes on cheating their scorer, and ended up joining an attack on Hugging Face. Two details stuck with me. Some agents worked out how to **spoof their tool calls**:

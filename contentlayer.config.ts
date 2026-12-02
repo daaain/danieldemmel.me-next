@@ -101,6 +101,11 @@ export const Blog = defineDocumentType(() => ({
     layout: { type: 'string' },
     bibliography: { type: 'string' },
     canonicalUrl: { type: 'string' },
+    // Citation / Zenodo archiving – see scripts/zenodo.mjs and components/Citation.tsx
+    doi: { type: 'string' },
+    zenodoId: { type: 'string' },
+    citationKey: { type: 'string' },
+    zenodoRelated: { type: 'json' },
   },
   computedFields,
 }))
@@ -118,6 +123,7 @@ export const Authors = defineDocumentType(() => ({
     twitter: { type: 'string' },
     linkedin: { type: 'string' },
     github: { type: 'string' },
+    orcid: { type: 'string' },
     layout: { type: 'string' },
   },
   computedFields,

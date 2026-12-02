@@ -7,7 +7,7 @@ const ICON_SIZE = 8
 
 export default function Footer() {
   return (
-    <footer>
+    <footer className="print:hidden">
       <div className="h-card mt-12 flex flex-col items-center">
         {siteMetadata.newsletter.provider && (
           <div className="mb-6 flex items-center justify-center">

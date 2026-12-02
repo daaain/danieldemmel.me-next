@@ -62,3 +62,6 @@ tsconfig.tsbuildinfo
 .dev-mode.json
 **/foldyard.local.toml
 # <<< foldyard (managed) <<<
+
+# zenodo sandbox state (scripts/zenodo.mjs --sandbox)
+.zenodo-sandbox.json

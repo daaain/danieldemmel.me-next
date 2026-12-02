@@ -20,7 +20,7 @@ const LayoutWrapper = ({ children }: Props) => {
   return (
     <SectionContainer>
       <div className={`${inter.className} flex h-screen flex-col justify-between font-sans`}>
-        <header className="flex items-center justify-between py-10">
+        <header className="flex items-center justify-between py-10 print:hidden">
           <div>
             <Link className="homeLink" href="/" aria-label={siteMetadata.headerTitle}>
               <div className="flex items-center justify-between">

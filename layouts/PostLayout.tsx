@@ -1,4 +1,5 @@
 import Chart from '@/components/Chart'
+import Citation, { CitationMeta } from '@/components/Citation'
 import HeroImage, { HERO_WRAPPER_STYLE } from '@/components/HeroImage'
 import Image from '@/components/Image'
 import Link from '@/components/Link'
@@ -50,10 +51,23 @@ export default function PostLayout({ content, authorDetails, next, prev, childre
   const basePath = path.split('/')[0]
   const showUpdated = lastmod && new Date(lastmod).toDateString() !== new Date(date).toDateString()
   const [loadComments, setLoadComments] = useState(true)
+  const citation = content.doi
+    ? {
+        title,
+        authors: authorDetails.map((a) => a.name),
+        date,
+        url: `${siteMetadata.siteUrl}/${path}`,
+        slug,
+        siteName: new URL(siteMetadata.siteUrl).hostname.replace(/^www\./, ''),
+        doi: content.doi,
+        citationKey: content.citationKey,
+      }
+    : null
 
   return (
     <SectionContainer>
       <BlogSEO url={`${siteMetadata.siteUrl}/${path}`} authorDetails={authorDetails} {...content} />
+      {citation && <CitationMeta {...citation} />}
       <ScrollTopAndComment />
       <article className="h-entry">
         <div className="xl:divide-y xl:divide-gray-200 xl:dark:divide-gray-700">
@@ -134,6 +148,7 @@ export default function PostLayout({ content, authorDetails, next, prev, childre
             <div className="divide-y divide-gray-200 dark:divide-gray-700 xl:col-span-3 xl:row-span-2 xl:pb-0">
               <div className="e-content prose max-w-none pt-10 pb-8 dark:prose-dark">
                 {children}
+                {citation && <Citation {...citation} />}
               </div>
               <div className="pt-6 pb-6 text-sm text-gray-700 dark:text-gray-300">
                 {/* <Link href={discussUrl(path)} rel="nofollow">
@@ -144,7 +159,7 @@ export default function PostLayout({ content, authorDetails, next, prev, childre
               </div>
               {siteMetadata.comments && (
                 <div
-                  className="pt-6 pb-6 text-center text-gray-700 dark:text-gray-300"
+                  className="pt-6 pb-6 text-center text-gray-700 dark:text-gray-300 print:hidden"
                   id="comment"
                 >
                   {!loadComments && (
@@ -156,7 +171,7 @@ export default function PostLayout({ content, authorDetails, next, prev, childre
                 </div>
               )}
             </div>
-            <footer>
+            <footer className="print:hidden">
               <div className="divide-gray-200 text-sm font-medium leading-5 dark:divide-gray-700 xl:col-start-1 xl:row-start-2 xl:divide-y">
                 <div className="py-4 xl:py-8">
                   {readingTime.words} words – {readingTime.text}
