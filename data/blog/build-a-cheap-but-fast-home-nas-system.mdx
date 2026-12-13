@@ -1,7 +1,7 @@
 ---
 title: Build a cheap but fast home NAS system
 date: 2023-06-16
-lastmod: 2025-06-09
+lastmod: 2026-12-13
 tags: [hardware, truenas, open source, nas, permacomputing, diy, home lab]
 images: ['/images/2023/assembly_20230616_172936429.jpg']
 summary: How to set up an open source NAS with a second hand tiny PC that outperforms commercial NAS hardware
@@ -129,3 +129,5 @@ Read my follow-up blog post [Installing and configuring TrueNAS Scale for home u
 Luckily I could dump the drive as a disk image on my Mac after installing OpenZFS. More on this on a later post about TrueNAS ZFS backups!
 
 Also, another lucky thing is that even a newer generation (and super fast) SSD USB drive like Transcend 256GB ESD310C is only £30 now, so waiting it out might have been a good move. Wish me luck restoring the data on it!
+
+2026-12-13 update: the restore worked! I did end up getting the Transcend ESD310C, and as far as I remember, getting TrueNAS back up and running on it was pretty painless. I wish I'd written down the details at the time, as they would have made a good start for that backups post. If you have a spare internal slot, I'd still go for an internal SSD as the boot drive, but if you don't, a USB stick with a proper SSD inside is the way to go – I've updated the [boot drive advice in the TrueNAS post](./installing-and-configuring-truenas-scale-for-home-use) too.
