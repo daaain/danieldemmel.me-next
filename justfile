@@ -17,3 +17,7 @@ zenodo-publish slug *flags:
 # Open a new version of a published record after a substantive edit (the post's DOI stays the same)
 zenodo-version slug *flags:
     node scripts/zenodo.mjs version {{slug}} {{flags}}
+
+# Push frontmatter/author changes (e.g. ORCID) to a published record without a new version
+zenodo-metadata slug *flags:
+    node scripts/zenodo.mjs metadata {{slug}} {{flags}}

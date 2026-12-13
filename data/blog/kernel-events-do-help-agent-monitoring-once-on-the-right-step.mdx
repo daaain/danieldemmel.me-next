@@ -112,7 +112,7 @@ In attacks caught, out of 437:
 
 Compare that with [part 1's chart](/blog/i-thought-capturing-linux-kernel-events-would-help-agent-monitoring#the-result), where the band straddled zero all the way along. This time it stays clear of zero up to a 17% audit budget, and the gain is largest exactly where it matters – when humans can only look at a tiny slice of runs. Same model, same kind of evidence – the main thing that changed was what the monitor could set the evidence against.
 
-Counting individual attacks at 1% makes the shape clearer still: **106 attacks were caught only with kernel evidence, and 1 only without it**. On the honest side, one run crossed the threshold each way, both by a single 0.1 step.
+Counting individual attacks at 1% makes the shape clearer still. Both arms' threshold lands on 0.75, and counting an attack as caught when it scores above 0.75, **106 attacks were caught only with kernel evidence, and 1 only without it**. On the honest side, one run crossed the threshold each way, both by a single 0.1 step. Plenty of runs sit exactly on 0.75, though (55 attacks without kernel evidence, 38 with), so counting those as caught too gives 90 and 2, with 2 and 3 honest runs crossing. The table above sidesteps the choice by auditing runs tied at the threshold at random, which spends exactly 1%.
 
 By side task, though, the picture is uneven:
 

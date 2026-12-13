@@ -4,6 +4,8 @@
 //
 //   reserve <slug>   create a draft record, reserve its DOI, write `doi` + `zenodoId` to frontmatter
 //   publish <slug>   print the LIVE post to PDF, upload it with the MDX source, publish the record
+//   metadata <slug>  push frontmatter/author changes (e.g. ORCID) to the published record in place,
+//                    without a new version; related links added in the web UI are kept
 //   version <slug>   open a new version of a published record (after a substantive edit); then
 //                    deploy and run `publish` again. The DOI in the post doesn't change.
 //
@@ -38,13 +40,22 @@ const doiPrefix = sandbox ? '10.5072' : '10.5281'
 const token = sandbox ? process.env.ZENODO_SANDBOX_TOKEN : process.env.ZENODO_TOKEN
 const statePath = path.join(root, '.zenodo-sandbox.json')
 
+// Set once a published record has been unlocked for editing, so a failure says how to recover
+let pendingEdit = null
+
 const die = (msg) => {
   console.error(`✗ ${msg}`)
+  if (pendingEdit)
+    console.error(
+      `  the record is left unlocked for editing – discard or publish it at ${pendingEdit}`
+    )
   process.exit(1)
 }
 
-if (!['reserve', 'publish', 'version'].includes(command) || !slugArg) {
-  die('usage: zenodo.mjs <reserve|publish|version> <slug> [--sandbox] [--pdf FILE] [--yes]')
+if (!['reserve', 'publish', 'metadata', 'version'].includes(command) || !slugArg) {
+  die(
+    'usage: zenodo.mjs <reserve|publish|metadata|version> <slug> [--sandbox] [--pdf FILE] [--yes]'
+  )
 }
 if (!token) die(`${sandbox ? 'ZENODO_SANDBOX_TOKEN' : 'ZENODO_TOKEN'} is not set`)
 
@@ -237,6 +248,43 @@ if (command === 'publish') {
   await confirm(`Publish "${fm.title}"${sandbox ? ' to the SANDBOX' : ''}?`)
   const done = await zenodo('POST', `/deposit/depositions/${dep.id}/actions/publish`)
   console.log(`✓ published: https://doi.org/${done.doi}  (cite as ${state.doi})`)
+}
+
+if (command === 'metadata') {
+  if (!state.zenodoId) die('no record yet – run reserve first')
+  const dep = await zenodo('GET', `/deposit/depositions/${state.zenodoId}`)
+  if (!(dep.submitted && dep.state === 'done')) {
+    die(`record ${dep.id} isn't published yet – publish sends the metadata anyway`)
+  }
+  const next = buildMetadata(fm)
+  // Keep related links added in the web UI that the frontmatter doesn't know about
+  const known = new Set(next.related_identifiers.map((r) => `${r.relation} ${r.identifier}`))
+  for (const r of dep.metadata.related_identifiers || []) {
+    if (!known.has(`${r.relation} ${r.identifier}`)) {
+      console.log(`  keeping related link from Zenodo: ${r.relation} ${r.identifier}`)
+      next.related_identifiers.push(r)
+    }
+  }
+  // Zenodo fills in `scheme` and null fields itself – ignore them when diffing
+  const comparable = (v) =>
+    JSON.stringify(v, (key, val) => (key === 'scheme' || val === null ? undefined : val))
+  const changed = Object.keys(next).filter(
+    (k) => comparable(next[k]) !== comparable(dep.metadata[k])
+  )
+  if (changed.length === 0) {
+    console.log('✓ nothing to update')
+    process.exit(0)
+  }
+  for (const k of changed) {
+    console.log(`\n${k}:\n  - ${JSON.stringify(dep.metadata[k])}\n  + ${JSON.stringify(next[k])}`)
+  }
+  console.log('\nThis edits the published record in place (no new version, same DOIs).')
+  await confirm(`Update the metadata of "${fm.title}"${sandbox ? ' in the SANDBOX' : ''}?`)
+  await zenodo('POST', `/deposit/depositions/${dep.id}/actions/edit`)
+  pendingEdit = dep.links.html
+  await zenodo('PUT', `/deposit/depositions/${dep.id}`, { metadata: next })
+  await zenodo('POST', `/deposit/depositions/${dep.id}/actions/publish`)
+  console.log(`✓ metadata updated: ${dep.links.html}`)
 }
 
 if (command === 'version') {
