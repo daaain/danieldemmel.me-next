@@ -1,0 +1,187 @@
+---
+title: I made it to home NAS nirvana with an offsite backup
+date: 2026-12-13
+tags: [software, truenas, open source, nas, zfs, backup, diy, home lab]
+summary: How a loose SSD led me to remember my backups, and how I rebuilt them as an offsite ZFS pull through a Linux VM on my Mac
+---
+
+Over the summer, part of our NAS quietly stopped working. Immich – which holds our entire photo and video collection – fell over, along with a couple of other apps, and every check and restart I tried on that SATA connection just failed. The rest of TrueNAS carried on as if nothing had happened, which in hindsight was the first clue.
+
+When I finally opened the case on a Saturday in early September, the SATA SSD holding my second pool had come physically loose. I'm fairly sure our home swap guests had accidentally knocked the little PC off the fuse box in the hallway cupboard, which is partly my fault for never fixing it to the wall. I was lucky it was the second SSD, and not the boot drive or the main pool. I pushed it back in, turned the box on, and was greeted by "selected boot image did not authenticate". The BIOS settings had been reset by a flat CMOS battery, which switched Secure Boot back on, which TrueNAS doesn't boot with. A bit of BIOS spelunking later it was back, and a new coin cell later it's been happily running ever since.
+
+So far, a normal bad summer in home server land. But it rattled me enough that I dug out the USB hard drive I use for backups and plugged it in "to do another one after this scare". That's when I found out the newest backup on it was from **8 December 2024**. It was September 2026. Nothing had been backed up for 21 months, on a setup I'd have told you, with some confidence, was working.
+
+This post is about how that happened, and what I built instead: an encrypted ZFS backup that lives at my workplace and gets topped up over Tailscale from my Mac. But mostly it's about the uncomfortable lesson that **silence is not success**.
+
+## How the old setup worked (and didn't)
+
+I've written about [building the NAS](./build-a-cheap-but-fast-home-nas-system) and [setting up TrueNAS](./installing-and-configuring-truenas-scale-for-home-use) before. The backup was the bit I never wrote up, mostly because it was so simple: a 8 TB USB hard drive with its own ZFS pool, and a TrueNAS replication task that copies snapshots from the internal pools onto it. Plug the drive in, import the pool, run the task, export the pool, unplug. ZFS only sends the blocks that changed since the last snapshot both sides have, so after the first run each backup is quick.
+
+The problem is the first word of that runbook: _plug_. The task was manual, because the drive normally lives in a drawer. Nothing reminds you to get it out. Nothing complains when you don't. TrueNAS happily showed the replication task as configured and healthy, because from its point of view it was – it just hadn't been asked to do anything for 21 months.
+
+And once I started looking, there was a pattern:
+
+- **The loose SSD had stopped snapshots for six weeks.** The second pool produced no snapshots between late July and the day I reseated it. The periodic snapshot task showed as enabled, with no error, the whole time – so Immich and the other apps on that pool had no restore points during exactly the weeks they were broken.
+- **The HTTPS certificate for the web UI had expired in July.** The monthly job that imports my Tailscale certificate had been killed three months running, and a `|| true` at the end of the command had cheerfully swallowed the failure.
+- **The retention policy would have quietly eaten the backup history.** The replication task was set to keep snapshots on the backup as long as the source does – one week. Fine for an always-connected target, but for a drive that's plugged in once in a blue moon it means each backup only keeps about a week's worth of history.
+
+None of these were dramatic failures. Each one was a thing reporting "fine" because it hadn't been asked the right question.
+
+## Catching up
+
+The first job was simply getting a current copy onto the drive while it was plugged into the NAS. I switched the retention to a fixed one year, and kicked off the replication task. It failed after two minutes, because the backup still contained a copy of the old Kubernetes-era apps dataset that no longer existed on the NAS and so had no common snapshot to build an incremental from. That dataset was a 150 GB fossil from before TrueNAS moved apps to Docker – mostly PhotoPrism thumbnails – so I excluded it from the backup and deleted it from the NAS too, which took a surprising amount of faffing (an app's bind mount was keeping it "busy").
+
+Then the backup pool turned out to be **encrypted, with the key not stored in TrueNAS**. Which is good practice, except I had no memory of where I'd put the key, and it wasn't in my password manager. It turned out to be a JSON file TrueNAS had made me download when I created the pool, sitting in a cloud folder, dated – of course – 8 December 2024. That was a genuinely bad ten minutes. If you have an encrypted pool, go and check right now that you know where its key is, and that it's in more than one place.
+
+After that the catch-up ran for just under two hours over USB at around 100 MB/s, sending about 545 GiB of changes across 212 snapshots. Not bad for 21 months.
+
+## Taking it offsite
+
+A backup drive sitting next to the thing it backs up protects you from a dead disk, but not from a fire, a flood or a burglar. The classic advice is the 3-2-1 rule: three copies, on two kinds of media, one of them offsite. My plan had always been to keep the drive at my workplace and top it up from my Mac every month or so over [Tailscale](https://tailscale.com/). The catch is that macOS can't read ZFS.
+
+### Why a VM
+
+These were the options, roughly in the order I ruled them out:
+
+- **OpenZFS for macOS** – it exists, and I used it to rescue my dying boot stick last year. But it's a kernel extension, and on Apple Silicon that means lowering System Integrity Protection. I'm not doing that on my main computer for a monthly backup.
+- **Docker** – on macOS, Docker already runs inside a Linux VM, and you can't hand it a raw USB disk.
+- **Lima or Apple's Virtualization framework** – no passthrough for USB storage.
+- **restic or Kopia** – lovely tools, but they'd mean starting a new backup format from scratch and abandoning the ZFS history on the drive.
+- **A small always-on mini PC at the office** – honestly the most robust option, since it removes the "remember to plug it in" step entirely. Claude suggested this one first, and I'll come back to it.
+
+What I went with is a small Debian 13 VM on the Mac that gets the USB drive as a raw disk, speaks ZFS natively, and pulls snapshots from the NAS. I already had [UTM](https://mac.getutm.app/) installed, and the home internet upload speed was always going to be the bottleneck rather than virtualisation overhead.
+
+I built all of this with Claude Code over a weekend, and it kept the runbook up to date as a skill in my homelab repo as we went – which turned out to be the most useful artefact of the lot.
+
+### Pull, not push
+
+The obvious design is for TrueNAS to push to the backup. I went the other way: the VM reaches into the NAS and pulls. That way a compromised NAS can't reach the offsite copy to wipe it, and nothing new needs installing on TrueNAS – which matters, because TrueNAS is an appliance and anything you put in `/etc` or a home directory can disappear with the next upgrade.
+
+The only thing the NAS needs is permission for a normal user to send snapshots, which lives in the pool's own metadata and survives upgrades and reinstalls. It's a one-off, run as root:
+
+```bash
+zfs allow -u admin send,bookmark,snapshot main
+zfs allow -u admin send,bookmark,snapshot second
+```
+
+Notably absent: `destroy`. The VM can read everything and create snapshots, but it can't delete anything on the NAS.
+
+Two small TrueNAS surprises here. First, `zfs send -n` (a dry run) succeeds without that permission, while a real send fails with `permission denied` – so don't trust a dry run to test access. Second, `/usr/sbin` isn't on the `PATH` for non-interactive SSH sessions, so a bare `zfs` doesn't resolve and tools like syncoid fall over. The script calls `/usr/sbin/zfs` by its full path instead.
+
+### UTM can't have the drive
+
+UTM was great for building the VM – it's scriptable, so the whole bake is a shell script with a [cloud-init](https://cloud-init.io/) config. But it could not, under any circumstances, attach the USB drive. macOS grabs a USB disk's storage interface the moment it's plugged in, even one it can't read, and UTM never gets it back. I spent an evening on permission resets and passing the raw device through UTM's extra arguments (the sandbox says no) before giving up.
+
+What does work is running the same VM image with [QEMU](https://www.qemu.org/) directly from Homebrew, outside the sandbox, with the drive attached as a raw virtio disk. It's also faster than emulated USB would have been. Trimmed down, the launch looks like this:
+
+```bash
+sudo chown "$USER" /dev/disk6 /dev/rdisk6   # the backup drive, once per plug-in
+
+qemu-system-aarch64 \
+  -machine virt,accel=hvf,highmem=on -cpu host -smp 2 -m 4096 \
+  -drive if=pflash,format=raw,readonly=on,file="$FIRMWARE" \
+  -drive if=pflash,format=raw,file="$EFI_VARS" \
+  -drive if=virtio,format=raw,file=backupvm.raw \
+  -drive if=virtio,format=raw,file=/dev/rdisk6,cache=none \
+  -netdev user,id=n0,hostfwd=tcp:127.0.0.1:2222-:22 \
+  -device virtio-net-pci,netdev=n0,mac="$MAC" \
+  -display none -daemonize
+```
+
+Only the Mac is on the tailnet. The VM sits behind QEMU's built-in NAT and reaches the NAS through the Mac's Tailscale connection, so there's no second Tailscale identity to look after. One gotcha: cloud-init ties the guest's network config to the MAC address UTM generated, so QEMU has to be given the same MAC, or the network silently never comes up.
+
+The encryption key never lives in the VM either. The script reads it on the Mac and pipes it into `zfs load-key` over SSH.
+
+### My own snapshots, one dataset at a time
+
+The first real run failed in a way that explained a lot. I'd planned to send TrueNAS's own daily snapshots, but the daily snapshot task had quietly stopped covering 13 of its datasets – app caches and some TrueNAS internals – and a recursive `zfs send` refuses to run if any child is missing the snapshot. Left alone, that would have frozen the backup forever while still showing the last good date. So the script now takes its own recursive snapshot of each pool, which covers every dataset regardless of what the snapshot task decides.
+
+In the same evening, one big recursive send failed five different ways: a missing child snapshot, a dataset that needed a full send onto a destination that already had snapshots, a half-finished previous run, a dataset with 1 MB records that needs `-L`, and a flag (`-e`) that an encrypted destination rejects. Each failure left the tree in a state no single snapshot could describe. So the script now replicates **each dataset separately**, each with its own base, and a failure only costs the dataset it happened on.
+
+For one dataset, the pull boils down to this:
+
+```bash
+# On the VM: pull the changes since last month's backup
+ssh admin@nas '/usr/sbin/zfs send -L \
+    -i main/documents#offsite-2026-09-06_20-21 \
+    main/documents@offsite-2026-09-22_11-06' \
+  | sudo zfs recv -s -F -u backuppool/main/documents
+```
+
+The `-s` on the receive is what makes this survivable on a home connection. If the stream gets cut, ZFS keeps what arrived and leaves a resume token, and the next attempt carries on from exactly that point:
+
+```bash
+token=$(sudo zfs get -H -o value receive_resume_token backuppool/main/documents)
+ssh admin@nas "/usr/sbin/zfs send -t $token" \
+  | sudo zfs recv -s -F -u backuppool/main/documents
+```
+
+The script retries with a backoff, re-reading the token each time (every interrupted receive makes a new one). It finishes by checking that **every** dataset on the backup has the new snapshot – not just the top one, which is what let a half-finished tree look done on the first night.
+
+### Bookmarks, not holds
+
+Incremental backups need the last snapshot both sides share to still exist on the NAS. My first version protected it with a ZFS hold, which worked until a few weeks later, when I tried to delete an app in TrueNAS and got `cannot destroy snapshot … it's being held`. A backup that stops you deleting things is a bit much.
+
+The fix is a ZFS bookmark: a zero-space marker of where a snapshot was, which works as the starting point for an incremental send but doesn't stop anything being deleted:
+
+```bash
+zfs bookmark main/documents@offsite-2026-09-22_11-06 \
+             main/documents#offsite-2026-09-22_11-06
+```
+
+After each run the script bookmarks the snapshot it just sent, and the snapshots themselves become disposable. Next month's send starts from `#offsite-…` (the bookmark) rather than `@offsite-…` (the snapshot).
+
+## A backup nobody has restored is a hypothesis
+
+That line is from the runbook, and it's the bit I'm happiest about. The tempting test is to compare checksums, but ZFS already verifies every block's checksum on receive, so a clean receive tells you the bytes are right. It doesn't tell you the thing is _usable_.
+
+So the restore test takes the Immich database from the backup, receives it into a throwaway pool made from a file inside the VM, and **starts PostgreSQL on it**:
+
+```bash
+sudo truncate -s 3G /var/tmp/scratch.img
+sudo zpool create -O compression=off scratch /var/tmp/scratch.img
+sudo zfs send backuppool/second/immich/pgData@offsite-2026-09-06_20-21 \
+  | sudo zfs recv -x mountpoint -x canmount scratch/restored
+# …then pg_ctl start on the restored data directory, and a few SELECTs
+```
+
+A snapshot of a running database is, by definition, an unclean shutdown. So a good restore has to survive Postgres's crash recovery – and it did: the log said `database system was not properly shut down; automatic recovery in progress`, then `ready to accept connections`, and queries came back with 61 tables and photos from that week. Nothing on the NAS or the backup drive gets written, so it's safe to run after every backup – and that matters, because a restore test you're nervous about is one you'll never run.
+
+## The first run from the office
+
+The real test was 22 September, with the drive plugged into my Mac at work. It took about three hours and moved around 124 GB at a steady 12 MB/s – which is my home upload speed through Tailscale, so the VM and ZFS were never the bottleneck. One dataset alone accounted for 119 GB of that, from just over two weeks of changes.
+
+Halfway through, the connection to the NAS dropped for a moment and one send failed. That run predated the retry logic, so I restarted it with the same snapshot name, it skipped the 46 datasets that were already done, and carried on. The resume-and-retry code went in that afternoon, along with tests for it.
+
+## A backup that nags
+
+Here's the awkward bit. As I write this in December, the last offsite run was 22 September. The setup works, the restore test works, and the monthly ritual had slipped by nearly three months – for exactly the reason the old one did: nothing reminded me, and nothing complained.
+
+So I finally did the thing I'd put off twice with "decide later": a cron job on the NAS that checks every Monday at 11:00 when the last offsite backup happened, and emails me if it was more than a month ago. Monday late morning is deliberate – it's when I'm most likely to be at my desk at work, with the drive within reach.
+
+The bookmarks turned out to be exactly what made this easy. The script only makes them once a run's data is safely on the drive, so the NAS can answer "when was the last backup?" on its own, without the drive anywhere near it. The newest bookmark across both pools is the number that matters, and the email ends with the exact commands to run, so I can kick off a backup straight from it.
+
+The other rule was that **silence should only ever mean "fine"**. If the check can't find a bookmark, or `zfs` itself fails, it emails too. The first alert arrived the evening I set it up – "Offsite backup is 82 days old" – along with a second email I hadn't asked for, full of progress-bar escape codes, because TrueNAS emails anything a cron job writes to stderr. Five minutes later it was just the one.
+
+And with that, the old plug-it-into-the-NAS method is retired. Even when the drive is at home, it goes through the Mac, because the NAS lives in a cupboard that's awkward to get to.
+
+## What's still not right
+
+- **The mini PC at the office.** The suggestion I turned down still has a point. The alert tells me when to do the ritual, but it's still a ritual. An always-on box that pulls on a schedule would turn it into a system.
+- **The alert lives on the thing it's watching.** If the NAS is down or its email breaks, nothing nags me. I'd probably notice a dead NAS for other reasons, but a check from outside would close that gap.
+- **The encryption key lives in one place.** It needs a second home, and I need to check I can get to it if both the NAS and my Mac are gone.
+- **No redundancy on the backup itself.** It's a single disk, so a scrub can detect bit rot but not repair it.
+
+I find it oddly reassuring that the failure mode was so mundane. Nothing exploded; no ransomware; no dramatic disk death. Just a series of small things that all reported "fine", and a person who reasonably assumed that no news was good news. The fix that actually worked wasn't any of the ZFS cleverness – it was the morning I went and **looked at the date of the newest snapshot**. Now a cron job does the looking for me every Monday. If you have backups, go and check that date now. I'll wait.
+
+```bash
+zfs list -t snapshot -o name,creation -s creation -H -r backuppool | tail -3
+```
+
+If you have any comments or questions feel free to post below!
+
+## Credits
+
+- [OpenZFS documentation](https://openzfs.github.io/openzfs-docs/), especially the man pages for `zfs send`, `zfs receive`, `zfs bookmark` and `zfs allow`
+- [UTM](https://mac.getutm.app/) and [QEMU](https://www.qemu.org/) for the virtualisation
+- [Claude Code](https://www.anthropic.com/claude-code), which did a lot of the digging, wrote most of the scripts and their tests, and kept the runbook honest
