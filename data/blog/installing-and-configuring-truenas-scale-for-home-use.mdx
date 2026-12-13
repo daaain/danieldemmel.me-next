@@ -1,11 +1,13 @@
 ---
 title: Installing and configuring TrueNAS Scale for home use
 date: 2023-08-21
-lastmod: 2026-01-12
+lastmod: 2026-12-13
 tags: [software, truenas, open source, nas, permacomputing, diy, home lab]
 images: ['/images/2023/truenas_scale_screenshot.webp']
 summary: Getting up and running, gotchas I came across and my favourite apps
 ---
+
+**2026-12-13 update:** I wrote this in 2023 for TrueNAS SCALE 22.12 (Bluefin). A lot has changed since then: SCALE was renamed TrueNAS Community Edition, apps moved from Kubernetes to Docker, and TrueNAS 27 came out on 8 December 2026 (there's no 26 – they've switched to annual releases without the fishy code names). As of now, the [TrueNAS Software Status page](https://www.truenas.com/docs/software-status/) still recommends 25.10.8 for general use and 27.0 for early adopters. I've kept the original text below and added dated notes wherever something no longer works the way I described.
 
 ## Motivation
 
@@ -13,7 +15,7 @@ This is a follow-up post to [Build a cheap but fast home NAS system](./build-a-c
 
 But why would you want a home server? For me it started with just wanting to store and share photos, videos and music with flatmates (and later family), so the first device I got – the Linksys NSLU2 (a.k.a. SLUG) – was just simply something I could plug in a couple of USB hard disks and an ethernet cable. But over the years even the cheapest hardware became more capable, so other uses opened up. We could stream music from a NAS directly to an old Apple AirPort so playing music became social on a proper sound system using the AirPort's digital output (no thanks to the overpriced Sonos speakers). Films could be streamed or played from files directly on a big screen (no thanks to TVs, but particularly "smart" ones laden with bloatware, ads and surveillance). But in all honesty, simply just being able to automatically back up stuff from all devices without paying a steep monthly fee – it gets a bit expensive once you accumulate more than a terabyte of data which is very easy if you like taking a lot of photos and videos.
 
-There are [myriad of other uses](https://https://apps.truenas.com/) (I'll mention some below), but basically you can replace a lot of cloud services with open source ones and easily have a home server pay for itself within a few months or years, depending on how many services you pay a subscription to. Of course it will also take a bit of time to research, set up and maintain some of these open source alternatives, but they will often be more powerful and more suited to individual / family use cases, because they are usually developed by people who also have the same problem, as opposed to Software-as-a-Service offerings that inevitably end up catering for small business and enterprise needs where the money is.
+There are [myriad of other uses](https://apps.truenas.com/) (I'll mention some below), but basically you can replace a lot of cloud services with open source ones and easily have a home server pay for itself within a few months or years, depending on how many services you pay a subscription to. Of course it will also take a bit of time to research, set up and maintain some of these open source alternatives, but they will often be more powerful and more suited to individual / family use cases, because they are usually developed by people who also have the same problem, as opposed to Software-as-a-Service offerings that inevitably end up catering for small business and enterprise needs where the money is.
 
 Anyway, this introduction is getting as long as the ones before food recipes, so let's get some software set up!
 
@@ -23,9 +25,11 @@ There's a recent and straight to the point video that walks through downloading 
 
 <EmbedYoutube code="amYJOX57j0U" hash="jrtKViL5seZQ_R7z" />
 
-### Preparing the bootable install USB on Mac OS
+### Preparing the bootable install USB on macOS
 
-I thought I will be able to use Disk Utility to "restore" a USB stick from the ISO to create a bootable disk (I'm pretty sure it used to work at some point...), but it didn't work for me on Mac OS Ventura. Instead, I had to use `dd` in Terminal, but if you'd rather use an app, you can download [unetbootin](https://unetbootin.github.io/).
+I thought I will be able to use Disk Utility to "restore" a USB stick from the ISO to create a bootable disk (I'm pretty sure it used to work at some point...), but it didn't work for me on macOS Ventura. Instead, I had to use `dd` in Terminal, but if you'd rather use an app, you can download [unetbootin](https://unetbootin.github.io/).
+
+2026-12-13 update: the [current installation guide](https://www.truenas.com/docs/scale/25.10/gettingstarted/install/installingscale/) still covers `dd` on macOS, and lists balenaEtcher, Rufus and Ventoy if you'd rather use an app.
 
 ## Configuration
 
@@ -39,6 +43,8 @@ After these settings are in place, you should be able to see that the disk usage
 
 ![Disk usage charts](/images/2023/truenas_disk_usage_charts.webp)
 
+2026-12-13 update: the tiny flash drive lasted about 18 months before it declared itself read-only ([see the note in the hardware post](./build-a-cheap-but-fast-home-nas-system#boot-disk)), so I wouldn't boot from a cheap flash stick any more. If your machine has a spare internal slot, use that – a small SATA or NVMe SSD costs very little now. Mine doesn't, as both internal slots are taken by data drives, so I replaced it with a Transcend 256GB ESD310C: a USB stick with a proper SSD inside, so it's still tiny but much better suited to being a boot drive. I also muddled two things above: the system dataset holds logs and reporting data, while apps get their own pool under `Apps > Settings > Choose Pool`. And the configuration backup has moved to `System > Advanced Settings > Manage Configuration > Download File`. Tick **Export Password Secret Seed** when downloading, otherwise encrypted settings (like SMB credentials) won't come back when you restore it.
+
 ### File sharing
 
 Our family mostly has Mac and Windows devices (apart from a Steam Deck and whatever Android is) so to keep things simple to set up, I chose SMB over NFS.
@@ -51,17 +57,23 @@ If you have a previous NAS to copy files from (like I had a Synology Diskstation
 
 Now you're ready to push data from your device via `rsync` without extra authentication and permission issues. Again, of course only do this if your devices are on the same local or VPN network, so definitely don't open the port on the internet.
 
+2026-12-13 update: the built-in rsync module service was removed in 23.10 (Cobia), so the steps above won't work any more. You can install the [Rsync Daemon app](https://apps.truenas.com/catalog/rsyncd_community/) to get roughly the same thing, or have TrueNAS pull the files over SSH with a task under `Data Protection > Rsync Tasks` ([docs](https://www.truenas.com/docs/scale/25.10/scaletutorials/dataprotection/rsynctasksscale/)).
+
 ## Apps
 
 One of the best features of TrueNAS Scale is that they made it easy to install and update applications using ~~a small, embedded Kubernetes server ([K3s](https://k3s.io/) if you're curious)~~ Docker. The apps are defined as Docker Compose templates so even if they need multiple components (like web server, worker, database, etc) you don't need to separately install and configure so that they work with each other. In case you aren't a seasoned NAS user, it's probably useful to clarify that they are "apps" in a sense that you can install them easily, but they are mostly server side, just chugging along in the background doing useful things. So there won't really be a dedicated, native UI to open, but they often do come with a web interface you can access on any device, or even a client app you can download, but that'll be a separate thing.
+
+2026-12-13 update: if you're still on 24.04 (Dragonfish) or earlier with Kubernetes apps, automatic migration to the Docker-based apps [stopped working on 1 June 2025](https://www.truenas.com/blog/app-migration-deadline/), so you'll need to back up your app data and reinstall the apps after upgrading.
 
 I'll list a few apps below that I highly recommend, but it's nice to just browse what there is available to install and look them up. I found a lot of new, amazing ones that I had no idea about!
 
 ### Remote access
 
-A home server (despite the name) is much more useful if you can access it anywhere. I used to have OpenVPN server set up ([see my earlier article how to go about it if you're interested](./safely-access-your-home-nas-with-an-openvpn-server-on-gcp)), but it doesn't work well if your home doesn't have a public IP and it's a bit annoying having to generate and distribute certificates. Luckily [Tailscale](https://tailscale.com/) implemented the newer WireShark protocol with super easy to use apps, web admin interface and relay servers I can 100% recommend. It's free for personal use and you can [share your home server](https://tailscale.com/kb/1084/sharing/) with other users as part of the free package (but you can't have them join the same Tailnet).
+A home server (despite the name) is much more useful if you can access it anywhere. I used to have OpenVPN server set up ([see my earlier article how to go about it if you're interested](./safely-access-your-home-nas-with-an-openvpn-server-on-gcp)), but it doesn't work well if your home doesn't have a public IP and it's a bit annoying having to generate and distribute certificates. Luckily [Tailscale](https://tailscale.com/) implemented the newer WireGuard protocol with super easy to use apps, web admin interface and relay servers I can 100% recommend. It's free for personal use and you can [share your home server](https://tailscale.com/docs/features/sharing) with other users as part of the free package (but you can't have them join the same Tailnet).
 
-By default you'll get a different IP address for each device over the VPN which makes it a bit annoying having to keep changing it to access TrueNAS and apps from home or elsewhere, but luckily there's a solution. You can set up [Tailscale Route](https://tailscale.com/kb/1019/subnets/) by making your home server a Subnet Router, just make sure to Approve Subnet on Machines page. I changed my home IP range from the default 192.168.0.0/24 as you can't have it clashing on a different network on a public WiFi or it will just mess up your connection.
+2026-12-13 update: the free Personal plan now lets you invite [up to 6 users](https://tailscale.com/pricing) into your Tailnet, so sharing isn't the only option any more.
+
+By default you'll get a different IP address for each device over the VPN which makes it a bit annoying having to keep changing it to access TrueNAS and apps from home or elsewhere, but luckily there's a solution. You can set up [Tailscale Route](https://tailscale.com/docs/features/subnet-routers) by making your home server a Subnet Router, just make sure to Approve Subnet on Machines page. I changed my home IP range from the default 192.168.0.0/24 as you can't have it clashing on a different network on a public WiFi or it will just mess up your connection.
 
 ### Media server
 
@@ -69,13 +81,13 @@ To stream music and videos, I can recommend [JellyFin](https://jellyfin.org/). T
 
 ### File sync
 
-To replace Dropbox on your devices you can install [Syncthing](https://syncthing.net/). It uses `rsync` as file transfer protocol so you get robust, incremental sync. Now all my photos and Obsidian notes are pushed from my phone right away in the background!
+To replace Dropbox on your devices you can install [Syncthing](https://syncthing.net/). It uses ~~`rsync`~~ its own [Block Exchange Protocol](https://docs.syncthing.net/specs/bep-v1.html) for file transfer so you get robust, incremental sync. Now all my photos and Obsidian notes are pushed from my phone right away in the background!
 
 ### Photo library
 
 (Edit: I used to recommend Photoprism, but Immich ended up being a better fit with proper external library support.)
 
-Once you have your photos pushed from Synchthing, you can use [Immich](https://immich.app/) to index them and run some machine learning magic to recognise faces, objects, colours, etc, almost putting Google Photos to shame. They don't have such a full featured app as Google Photos to replace as the main gallery app on Android, but having a full quality photo and video backup with a web viewer is already pretty good.
+Once you have your photos pushed from Syncthing, you can use [Immich](https://immich.app/) to index them and run some machine learning magic to recognise faces, objects, colours, etc, almost putting Google Photos to shame. They don't have such a full featured app as Google Photos to replace as the main gallery app on Android, but having a full quality photo and video backup with a web viewer is already pretty good.
 
 Make sure to follow the [installation docs](https://docs.immich.app/install/truenas/), as there are some tricky bits like having to set up datasets with Apps preset for data and Generic for Postgres.
 
@@ -95,9 +107,15 @@ The important thing here too is to use Apps preset for data and media and Generi
 
 Bit limited in the container comparing to full HAOS, but I prefer it for simplicity.
 
+2026-12-13 update: the Home Assistant app was deprecated in September 2026 and [removed from the catalog](https://apps.truenas.com/catalog/home-assistant_stable/) on 1 December. The reason is quite interesting, as it shows what TrueNAS apps actually are. Each catalog app is a [Docker Compose template](https://github.com/truenas/apps) with an install wizard on top, so TrueNAS is in charge of environment-specific things like the port the container listens on and the Postgres connection details. Meanwhile Home Assistant has been gradually moving settings out of `configuration.yaml` and into its own web UI – lovely for most users, but it means you could change the port inside Home Assistant and lock yourself out of the app. As stavros-k [explained on the TrueNAS forum](https://forums.truenas.com/t/home-assistant-deprecated/67654/16), supporting that would have meant exposing ever more options in the TrueNAS wizard, and keeping three places in sync: the Home Assistant UI, the TrueNAS wizard and the app's notes card. They also pointed out that Home Assistant's built-in backups only cover SQLite, not the Postgres database the app used – so if you're still running it, make sure that dataset is backed up separately.
+
+If you want to keep Home Assistant on TrueNAS, there are two ways forward. You can convert the existing app to a Custom App, which hands you the Compose YAML to maintain yourself, and point it at the `ghcr.io/home-assistant/home-assistant:stable` image. Or you can install Home Assistant OS in a VM ([forum guide](https://forums.truenas.com/t/installing-haos-home-assistant-os-in-a-vm/108)), which also gets you the apps (formerly add-ons) that the container version doesn't support.
+
 ### File Browser
 
 TrueNas Scale (as of 22.12 / Bluefin version) does not have a built-in web based file browser. Using SMB shares this is not a massive issue on a computer, but sometimes I just want to have a look at a config file or something on my phone, so I installed [File Browser](https://filebrowser.org/features). The TrueNAS repo one didn't want to deploy for me, but the TrueCharts one worked – this is in general a good thing to try. The default user to log in with is `admin` / `admin`.
+
+2026-12-13 update: File Browser was [removed from the TrueNAS app catalog](https://apps.truenas.com/catalog/filebrowser_community/) on 16 November 2026. These days I'd recommend [FileBrowser Quantum](https://apps.truenas.com/catalog/filebrowser-quantum_community/) instead – an actively developed fork that's in the Community train, and you set the admin password during install, so no more `admin` / `admin`. TrueNAS 27 also adds a built-in browser-based file access feature called [WebShare](https://www.truenas.com/docs/scale/27/shares/webshare/configuringwebshare/), but it only works with TrueNAS Connect – their online account service – and you even access it through a TrueNAS Connect URL. Connect is also where some features sit behind paid plans (search for WebShare, for example), so I've decided to keep my NAS off it and stick with an app that runs entirely at home.
 
 ## Conclusion
 
