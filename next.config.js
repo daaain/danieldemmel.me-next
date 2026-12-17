@@ -4,23 +4,13 @@ const withBundleAnalyzer = require('@next/bundle-analyzer')({
   enabled: process.env.ANALYZE === 'true',
 })
 
-// You might need to insert additional domains in script-src if you are using external services
-const ContentSecurityPolicy = `
-  default-src 'self';
-  script-src 'self' 'unsafe-eval' 'unsafe-inline' giscus.app *.vimeo.com;
-  style-src 'self' 'unsafe-inline' giscus.app;
-  img-src * blob: data:;
-  media-src 'none';
-  connect-src *;
-  font-src 'self';
-  frame-src giscus.app *.vimeo.com *.youtube-nocookie.com drive.google.com jsfiddle.net daaain.github.io;
-`
+const csp = require('./lib/csp')
 
 const securityHeaders = [
   // https://developer.mozilla.org/en-US/docs/Web/HTTP/CSP
   {
     key: 'Content-Security-Policy',
-    value: ContentSecurityPolicy.replace(/\n/g, ''),
+    value: csp.site,
   },
   // https://developer.mozilla.org/en-US/docs/Web/HTTP/Headers/Referrer-Policy
   {
@@ -76,6 +66,15 @@ module.exports = () => {
         {
           source: '/(.*)',
           headers: securityHeaders,
+        },
+        // When several sources match, the later one wins for the same header
+        {
+          source: '/tokenizer/:path*',
+          headers: [{ key: 'Content-Security-Policy', value: csp.tokenizer }],
+        },
+        {
+          source: '/projects-static/:path*',
+          headers: [{ key: 'Content-Security-Policy', value: csp.projectsStatic }],
         },
       ]
     },
