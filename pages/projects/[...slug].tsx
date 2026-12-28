@@ -61,6 +61,7 @@ export default function ProjectPage({
       ) : (
         <ProjectLayout
           content={coreContent(post)}
+          toc={post.toc}
           authorDetails={authorDetails}
           prev={prev}
           next={next}

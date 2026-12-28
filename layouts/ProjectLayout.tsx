@@ -6,6 +6,7 @@ import PageTitle from '@/components/PageTitle'
 import { BlogSEO } from '@/components/SEO'
 import ScrollTopAndComment from '@/components/ScrollTopAndComment'
 import SectionContainer from '@/components/SectionContainer'
+import TableOfContents, { type TocHeading } from '@/components/TableOfContents'
 import siteMetadata from '@/data/siteMetadata'
 import type { Authors, Project } from 'contentlayer2/generated'
 import { Comments } from 'pliny/comments'
@@ -23,13 +24,14 @@ const postDateTemplate: Intl.DateTimeFormatOptions = {
 
 interface LayoutProps {
   content: CoreContent<Project>
+  toc?: TocHeading[]
   authorDetails: CoreContent<Authors>[]
   next?: { path: string; title: string }
   prev?: { path: string; title: string }
   children: ReactNode
 }
 
-export default function PostLayout({ content, authorDetails, children }: LayoutProps) {
+export default function PostLayout({ content, toc = [], authorDetails, children }: LayoutProps) {
   const {
     filePath,
     path,
@@ -143,6 +145,7 @@ export default function PostLayout({ content, authorDetails, children }: LayoutP
                   {readingTime.words} words – {readingTime.text}
                 </div>
               </div>
+              <TableOfContents toc={toc} />
             </footer>
           </div>
         </div>
