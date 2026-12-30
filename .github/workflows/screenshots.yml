@@ -1,0 +1,30 @@
+# Says when a project page's screenshots no longer match the ones the project publishes. It only
+# checks: to update them, run `just screenshots` and look at the result before committing.
+name: Screenshots
+
+on:
+  schedule:
+    - cron: '23 7 * * 1' # Mondays
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - scripts/screenshots.mjs
+      - .github/workflows/screenshots.yml
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: yarn
+      - run: yarn install --frozen-lockfile --ignore-scripts
+      - run: node scripts/screenshots.mjs --check

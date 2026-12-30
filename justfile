@@ -21,3 +21,8 @@ zenodo-version slug *flags:
 # Push frontmatter/author changes (e.g. ORCID) to a published record without a new version
 zenodo-metadata slug *flags:
     node scripts/zenodo.mjs metadata {{slug}} {{flags}}
+
+# Refresh the project pages' screenshots from what the projects publish on GitHub Pages: all of them, or `just screenshots lima-desktop`.
+# Add --check to only say whether any are out of date, as CI does.
+screenshots *args:
+    node scripts/screenshots.mjs {{args}}
