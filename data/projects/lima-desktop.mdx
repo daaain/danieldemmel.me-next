@@ -1,0 +1,90 @@
+---
+title: 'Lima Desktop'
+date: 2026-12-28
+tags: [rust, tauri, svelte, desktop-app, lima, podman, open-source]
+images: ['/images/2026/lima-desktop-vm.webp']
+summary: A small desktop app for keeping an eye on several Lima VMs and the Podman containers in them, and working out how big each one should be
+projectLink: https://github.com/daaain/lima-desktop
+---
+
+[Open Lima Desktop on GitHub](https://github.com/daaain/lima-desktop) · [Download the latest release](https://github.com/daaain/lima-desktop/releases)
+
+## All I wanted was two columns
+
+In June I was running a whole stack of containers on my Mac – a web app, its backend services and some emulators – and trying to work out how much memory to give the VM they lived in. (At that time a lot, because the BigQuery emulator we used had a memory leak which I had to track down, but we've since switched to ZigQuery.) Podman Desktop did have the numbers, but only if I clicked into one container at a time and squinted at the tiny letters in the top right corner. So I [opened an issue](https://github.com/podman-desktop/podman-desktop/issues/17872) asking for CPU and RAM columns in the container list.
+
+In October I had a go at building it myself. The columns worked, but the maintainers quite reasonably wanted something that size broken up into smaller pieces, with the design agreed first. I split it up, reworked it, measured the overhead, simplified it again and wrote up two options to choose from. That was at the end of October, and as I write this blog post one PR has been merged and the rest is slowly making its way through. I don't hold it against anyone – a big open source project has its own priorities and to the credit of the maintainers they have actually been reviewing things.
+
+But adding these columns wouldn't have been enough by then anyway. I'd started giving all my projects [their own sandbox VM](/projects/foldyard), and Podman Desktop doesn't support several [Lima](https://lima-vm.io/) VMs side by side. It's also a rather heavy Electron app to keep open all day just to see whether something else is eating all the memory. (Is that a Schrödinger's RAM usage observation situation?)
+
+So anyway, in ~~a considered product decision~~ anger, I rebuilt the bits I was interested in, in Rust like the kids do nowadays.
+
+## What it shows
+
+Lima Desktop shows every Lima VM on your computer at once, with the Podman containers inside each. For both it keeps a history of CPU and memory, and for the VMs also disk and memory pressure, which is how much time work spends stuck waiting for memory.
+
+![The Lima Desktop menu bar popover open on memory: 61% of the computer's memory in use, a stacked chart of each VM over the last hour, then each VM with its containers, its peak, what it's allocated and what it needs inside, and the busiest apps outside the VMs](/images/2026/lima-desktop-menubar.webp)
+
+That's the menu bar popover (with invented VMs), and it's the quickest way to answer "why is my laptop struggling?". The VMs are stacked up against everything else on the computer, so you can see whether to blame a VM or the browser.
+
+The main window has the rest:
+
+- **VMs**: start, stop, restart, delete and resize.
+- **Containers**: grouped by compose project, with logs, inspect and links to the ports they publish.
+- **Images and volumes**: how big they are, what uses them, and what you'd get back by removing the unused ones.
+
+Nothing gets installed in the VMs. The app reads them over the SSH connection Lima already has, and talks to Podman through the socket Lima already forwards.
+
+## Describing the situation instead of just showing numbers 
+
+Most dashboards give every number the same weight, and most of those numbers are fine most of the time. With one VM you can get away with that, but with five or six you end up reading a table to find out that nothing's wrong.
+
+I wanted to try something a bit more radical, so each page opens with a sentence, worst news first: "Two VMs are past three quarters of their memory or disk." If there's nothing to worry about, it says "Every running VM has room to spare." and you can go back to work.
+
+Under that, every number sits next to a small drawing of itself on a stated scale, so you can compare VMs by looking down the page rather than by doing arithmetic. The palette is mostly greys, and orange means "look at this". It ended up looking more like a printed almanac than a control panel. One of my colleagues even said that despite preferring most apps in dark mode, she runs this in light mode for the full newspaper vibes.
+
+![The VM overview in light and dark mode side by side, headlined "ember isn't answering.", with the computer's memory, CPU and disk at the top right, then a row for each of the five running VMs: a sentence about how it's doing, then its memory, CPU and disk as a figure, a day of history and a bar. Atlas's memory and quill's disk are in orange, as they're past three quarters](/images/2026/lima-desktop-overview-side-by-side.webp)
+
+## How big should this VM be?
+
+This is the question I started with, and it's harder than it looks because a single reading tells you very little. A VM that's half empty now might have run out of memory during last night's build.
+
+So the app takes a reading every second and keeps them for a week, then per-minute summaries for a year. Those keep the highest value from each minute, so a one-second spike from last month still shows up. It all goes in a SQLite file, which could easily have got enormous: a row per reading would be about 8 GB a week for 10 VMs and 100 containers. Packing each minute into a compressed chunk brought that down to roughly 0.7–0.85 GB.
+
+From that history, a VM's page says whether it needs more, could do with less, or is fine, and why. It won't suggest shrinking a VM on less than a day of evidence.
+
+Two things make the numbers trickier than they seem:
+
+- **Out of memory has more than one meaning.** A container hitting its own limit and the whole VM running out both end with a killed process, but the fixes are different. The app reads the kernel's log to tell them apart, so you don't make a VM bigger when it was the container's limit that needed raising.
+- **VMs don't give memory back.** With Apple's virtualisation framework, once a VM has touched some memory, macOS doesn't get it back until the VM restarts, even if nothing inside is using it any more. In the menu bar screenshot above, `lantern` holds 4.6 GiB but needs less than 1 GiB. The app shows both numbers, and says when a restart is worth it.
+
+Here's what the first one looks like on a VM that had both on the same day, right under the form for resizing it:
+
+![The resize form, reading "Give it 4 CPUs, 8 GiB of memory and 60 GiB of disk", above a table of two out of memory events: at 12:30 the whole VM ran out and stalled, with advice to give it more memory or limit the container that grew; at 11:30 a container hit its own 1 GiB limit, with advice to raise the container's limit, not the VM's](/images/2026/lima-desktop-resize.webp)
+
+## A companion for sandboxes
+
+If you run one VM, you probably don't need this. It starts to pay off when you have several, and sandboxing is a good way to end up with several.
+
+[Foldyard](/projects/foldyard), my other project in this corner, creates a throwaway VM per project so that coding agents and `npm install` can't reach the rest of your computer. The price is that each VM gets its own slice of memory, and guessing those slices wrong means either a stalled build or a laptop with nothing left for the browser or a local LLM. (I may or may not have had a kernel panic at some point). The two work well together, but Lima Desktop doesn't depend on foldyard and works with other Lima VMs too, as long as they forward their Podman socket.
+
+VMs made by a tool shouldn't be deleted by a stray click in a different one, so there's also a small [managed-by marker](https://github.com/daaain/lima-desktop/blob/main/docs/design/managed-by.md): a file any tool can leave next to its VM to say "leave these operations to me", which the app respects.
+
+## Under the bonnet
+
+It's built with [Tauri](https://tauri.app/): Rust does the collecting, storing and talking to VMs, and the interface is [Svelte](https://svelte.dev/). So yes, I replaced an app made of web pages with another app made of web pages. The difference is that Tauri uses the web view the operating system already has, rather than shipping a whole copy of Chromium. The universal macOS build is a ~10MB download right now!
+
+## Where it's at
+
+It's early, but reasonably solid by now. The rough edges I know about:
+
+- **It needs Lima 2 and Podman 5 or newer.** Older versions of Podman display an error, rather than half-working.
+- **The macOS app isn't signed with an Apple Developer ID**, so macOS will claim it's damaged. The [install instructions](https://github.com/daaain/lima-desktop#install) have the one-line fix. One day I'll pay Apple their dues, probably once I make another app or two...
+- **On Linux** there's a `.deb` and an AppImage for x86-64. GNOME needs the AppIndicator extension to show the tray icons.
+- **It doesn't do everything `limactl` and `podman` can.** There's no creating VMs, building images or Kubernetes, and I'd like to keep it that way. What I do want to add is more help once it has told you something's wrong, like force-stopping a VM that no longer answers, or changing a container's memory limit.
+
+## Credits
+
+Lima Desktop is open source under the Apache 2.0 licence, and would have nothing to show without [Lima](https://lima-vm.io/) and [Podman](https://podman.io/). Thanks also to the [Podman Desktop](https://podman-desktop.io/) contributors who took the time to look at my issue and pull request – [axel7083](https://github.com/axel7083) pointed out Podman's stats endpoint that covers all containers in one call, which is also what this app uses.
+
+If you run a few Lima VMs, give it a go, and if something breaks or a number looks wrong, please [open an issue](https://github.com/daaain/lima-desktop/issues)!
